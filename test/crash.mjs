@@ -1,4 +1,5 @@
 // Kills the agent at every moment, starts it again, and counts the money. One process for each moment.
+// Name one version, with-langgraph or by-hand, to test only that.
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
@@ -8,7 +9,7 @@ import {fileURLToPath} from 'node:url'
 import Database from 'better-sqlite3'
 const folder=mkdtempSync(join(tmpdir(),'one-yes-')), worker=fileURLToPath(new URL('worker.mjs',import.meta.url))
 const run=(version,file,at='')=>new Promise(done=>{
-  const child=spawn(process.execPath,[worker,version,file,at]);let out='',err=''
+  const child=spawn(process.execPath,[worker,version,file,at],{env:{...process.env,NODE_COMPILE_CACHE:join(folder,'cache')}});let out='',err=''
   child.stdout.on('data',d=>out+=d);child.stderr.on('data',d=>err+=d);child.on('close',(code,signal)=>done({code,signal,out,err}))
 })
 const good='I refunded $45.00 for order 7. I refunded $32.00 for order 9.', wrong=[]
@@ -23,11 +24,11 @@ async function moment(version,at){
   }catch(e){wrong.push(`${version}, killed at moment ${at}: ${e.message}`)}
 }
 try{
-  for(const version of ['with-langgraph','by-hand']){
+  for(const version of process.argv[2]?[process.argv[2]]:['with-langgraph','by-hand']){
     const whole=await run(version,join(folder,`${version}.db`));assert.equal(whole.code,0,whole.err)
     const {moments,said}=JSON.parse(whole.out);assert.equal(said,good)
     const queue=Array.from({length:moments},(_,i)=>i+1), before=wrong.length
-    await Promise.all(Array.from({length:Math.min(4,availableParallelism())},async()=>{while(queue.length)await moment(version,queue.shift())}))
+    await Promise.all(Array.from({length:availableParallelism()},async()=>{while(queue.length)await moment(version,queue.shift())}))
     console.log(`${version}: killed at ${moments} moments, ${wrong.length-before} went wrong`)
   }
 }finally{rmSync(folder,{recursive:true,force:true,maxRetries:5})}

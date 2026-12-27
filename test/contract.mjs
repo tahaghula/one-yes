@@ -57,7 +57,7 @@ for(const [name,{open}] of [['with LangGraph',withLangGraph],['by hand',byHand]]
 // Kept as tests, so a new version of LangGraph that behaves differently is noticed.
 function twoQuestions(){
   const paid=[], config={configurable:{thread_id:'1'}}
-  const graph=new StateGraph(Annotation.Root({n:Annotation({reducer:(a,b)=>b,default:()=>0})}))
+  const graph=new StateGraph(Annotation.Root({n:Annotation({reducer:(_,b)=>b,default:()=>0})}))
     .addNode('ask',s=>{if(interrupt({refund:s.n+1}))paid.push(s.n+1);return {n:s.n+1}})
     .addEdge(START,'ask').addConditionalEdges('ask',s=>s.n<2?'ask':END,['ask',END]).compile({checkpointer:new MemorySaver()})
   return {paid,start:()=>graph.invoke({},config),resume:resume=>graph.invoke(new Command({resume}),config)}

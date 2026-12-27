@@ -16,10 +16,11 @@ export function open({db,shop,model}){
     .compile({checkpointer:new SqliteSaver(db)})
   const at=run=>({configurable:{thread_id:run},durability:'sync',recursionLimit:60})
 
+  // Unfinished work is in tasks, not in next: killed after a step but before its checkpoint, next is empty and tasks isn't.
   async function look(run){
     const s=await graph.getState(at(run)), asked=s.tasks.flatMap(t=>t.interrupts)[0], messages=s.values.messages??[]
     return !messages.length?{state:'new'}:asked?{state:'waiting',question:`${run}/${asked.id}`,refund:asked.value,id:asked.id}
-      :s.next.length?{state:'working'}:{state:'done',said:messages.at(-1).text}
+      :s.tasks.length?{state:'working'}:{state:'done',said:messages.at(-1).text}
   }
   /** Goes on until a person is needed or the work is done. Also the way back after a crash. */
   async function carryOn(run){
