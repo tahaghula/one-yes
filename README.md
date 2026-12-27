@@ -33,13 +33,13 @@ The first two are tests in [test/contract.mjs](test/contract.mjs), so a new vers
 
 | | [With LangGraph](src/with-langgraph.mjs) | [By hand](src/by-hand.mjs) |
 |---|---|---|
-| Lines | 41 | 47 |
+| Lines | 38 | 31 |
 | Saving, stopping and going on | Comes with it | A table and a loop |
 | A second yes, a double payment | You add it | You add it |
 | History of every step, streaming, branches that run side by side | Comes with it | You would have to build it |
-| Packages to keep up to date | LangGraph and its storage | None extra |
+| Extra packages to keep up to date | LangGraph and its storage | None |
 
-For one agent this small, by hand is just as short and easier to follow. I would take LangGraph once there are several steps side by side, or a team that already knows it.
+For one agent this small, by hand is a little shorter and easier to follow. I would take LangGraph once there are several steps side by side, or a team that already knows it.
 
 ## Run it yourself
 
