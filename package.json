@@ -8,6 +8,11 @@
   "engines": {
     "node": ">=24"
   },
+  "description": "A small refund agent that asks a person first. One yes pays one refund, built with LangGraph and by hand.",
+  "repository": "github:tahaghula/one-yes",
+  "scripts": {
+    "test": "node --test test/contract.mjs && node test/crash.mjs"
+  },
   "dependencies": {
     "@langchain/core": "1.5.7",
     "@langchain/google-genai": "2.3.12",
