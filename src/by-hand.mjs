@@ -16,7 +16,7 @@ export function open({db,shop,model}){
       if(!call&&last.getType()==='ai')return {state:'done',said:last.text}
       let message=call&&withoutAsking(shop,run,call)
       if(call&&!message){
-        const question=`${run}/${call.id}`, answer=shop.answer(question)
+        const question=`${run}/${call.place}`, answer=shop.answer(question)
         if(once||!answer)return {state:'waiting',question,refund:request(messages,call)}
         message=afterAnswer(shop,run,call,answer)
       }
@@ -24,8 +24,6 @@ export function open({db,shop,model}){
       save(run,saved,message??await ask(model,messages))
     }
   }
-  return {carryOn,look:run=>carryOn(run,true),async start(run,text){
-    if(!db.prepare('INSERT OR IGNORE INTO runs VALUES (?, ?, 0)').run(run,JSON.stringify(pack(opening(text)))).changes)throw new Error(`${run} has already started.`)
-    return carryOn(run)
-  }}
+  const begin=db.transaction((run,text)=>{shop.begin(run,'by-hand',text);db.prepare('INSERT INTO runs VALUES (?, ?, 0)').run(run,JSON.stringify(pack(opening(text))))})
+  return {carryOn,look:run=>carryOn(run,true),async start(run,text){begin(run,text);return carryOn(run)}}
 }

@@ -30,15 +30,15 @@ I built it twice, once with [LangGraph](https://docs.langchain.com/oss/javascrip
 
 The first two are tests in [test/contract.mjs](test/contract.mjs), so a new version that behaves differently is noticed. The LangGraph docs [warn about repeated work](https://docs.langchain.com/oss/javascript/langgraph/interrupts) and suggest a key for payments, as used here.
 
-**Killed 158 times.** [test/crash.mjs](test/crash.mjs) runs one conversation, with a no to one refund and a yes to part of another. It kills the agent just before and just after every database write and every reply of the model, 126 places with LangGraph and 32 by hand, and starts it again. Each time exactly the one approved refund was paid, and the customer got the right answer.
+**Killed 164 times.** [test/crash.mjs](test/crash.mjs) runs one conversation, with a no to one refund and a yes to part of another. It kills the agent just before and just after every write it makes once it is open and every reply of the model, 126 places with LangGraph and 38 by hand, and opens it again from its file. Each time exactly the one approved refund was paid, and the customer got the right answer.
 
-**Don't trust what the model sends.** In the first version, two calls with the ids `1` and `"1"` could let the yes for one order pay another one. A review found it. Now every reply is checked once, in `ask` in [src/tools.mjs](src/tools.mjs), before it is saved: ids are unique, calls that make no sense get an answer, and a model that never stops is stopped. A yes is stored with the order and the amount that were shown, and pays nothing else.
+**Don't trust what the model sends.** In the first version, two calls with the ids `1` and `"1"` could let the yes for one order pay another one. A review found it. Now every reply is checked once, in `ask` in [src/tools.mjs](src/tools.mjs), before it is saved. Only the fields we know are kept, with the right types, and a model that keeps asking is stopped. The model’s ids no longer decide anything about money: a refund is known by its place in the conversation, and a yes is stored with the order and the amount that were shown.
 
 ## With LangGraph or by hand?
 
 | | [With LangGraph](src/with-langgraph.mjs) | [By hand](src/by-hand.mjs) |
 |---|---|---|
-| Lines | 39 | 31 |
+| Lines | 35 | 29 |
 | Saving, stopping and going on | Comes with it | A table and a loop |
 | A second yes, a double payment | You add it | You add it |
 | History of every step, streaming, branches that run side by side | Comes with it | You would have to build it |
@@ -69,6 +69,7 @@ Add `--by-hand` for the other version. A practice model made of a few plain rule
 - One computer and one SQLite file. If two processes go on with the same conversation, the money stays right, but the model may be asked twice.
 - The payment is a row in the same file. A real payment service has to accept a key like this too, and many do.
 - Anybody who can run the command can say yes. There is no sign-in.
+- Nothing limits how long one reply of the model may take.
 - The model writes the last message to the customer. A real one could describe a refund wrongly, so check that before you trust it with customers.
 
 The code is [MIT](LICENSE).

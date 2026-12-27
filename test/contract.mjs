@@ -75,11 +75,19 @@ for(const [name,{open}] of [['with LangGraph',withLangGraph],['by hand',byHand]]
     const two=await reply(d,await d.start('r','Refund me'),true);assert.equal(two.state,'waiting');assert.equal((await reply(d,two,true)).said,'Done.');assert.deepEqual(paid(d.shop),['7: 100','7: 100'])
   })
   test(`${name}: calls that make no sense get an answer, and the work goes on`,async()=>{
-    const d=desk(asks(['find_order',{order:{a:1}}],['find_order',null],['refund',null],['refund',{order:7}],[null,{}]))
-    assert.equal((await d.start('r','Refund me')).state,'done');assert.deepEqual(paid(d.shop),[])
+    const d=desk(asks(['find_order',{order:{a:1}}],['find_order',null],['refund',null],['refund',{order:7}],[null,{}],['refund',{order:7,cents:100,reason:{toString:1}}],['refund',{order:{toString:1},cents:100}]))
+    const now=await d.start('r','Refund me');assert.equal(now.refund.reason,'','a reason that isn’t text')
+    assert.equal((await reply(d,now,false)).state,'done');assert.deepEqual(paid(d.shop),[])
+    const empty=desk({invoke:async m=>m.some(x=>x.getType()==='tool')?new AIMessage('Done.'):Object.assign(new AIMessage(''),{tool_calls:[null,'x',...calls(refund(7,100)).tool_calls]})})
+    assert.equal((await empty.start('r','Refund me')).state,'waiting')
+  })
+  test(`${name}: what a model attaches to its call is still there on the next turn`,async()=>{
+    let seen;const d=desk({invoke:async m=>{if(m.length>2){seen=m;return new AIMessage('Done.')}
+      return new AIMessage({content:'',additional_kwargs:{signatures:{'call.1':'abc'}},tool_calls:[{id:'call.1',name:'find_order',args:{order:7},type:'tool_call'}]})}})
+    await d.start('r','Refund me');const ai=seen.find(m=>m.getType()==='ai');assert.equal(ai.additional_kwargs.signatures[ai.tool_calls[0].id],'abc')
   })
   test(`${name}: the customer always gets an answer, with what was really paid`,async()=>{
-    const d=desk({invoke:async m=>m.some(x=>x.getType()==='tool')?new AIMessage(' '):calls(refund(7,4500))})
+    const d=desk({invoke:async m=>m.some(x=>x.getType()==='tool')?new AIMessage(' \u200b'):calls(refund(7,4500))})
     assert.match((await reply(d,await d.start('r','Refund me'),true)).said,/refunded \$45\.00 for order 7.*colleague/)
   })
   test(`${name}: a model that never stops is stopped`,async()=>{
@@ -105,9 +113,21 @@ test('command line: the printed commands work as they are, and wrong ones pay no
     const ask=run('ask','Please refund order 7','--by-hand','--file','my desk.db'), yes=printed(ask.stdout,'yes')
     assert.match(ask.stdout,/Desk lamp/);assert.match(ask.stdout,/Please refund order 7/)
     assert.equal(run(...yes,'no').status,1,'yes … no');assert.equal(run('ask','Refund','order','7').status,1,'a message without quotes')
+    assert.equal(run('carry-on',yes[1].split('/')[0]+'/x','--by-hand','--file','my desk.db').status,1,'only a whole conversation id')
+    assert.equal(run('ask','Please refund order 7','--file','$desk.db').status,1,'a name the shell would change')
     const odd=run('ask','x','--what');assert.equal(odd.status,1);assert.doesNotMatch(odd.stderr,/\n\s+at /,'no stack trace')
     assert.match(run(...yes).stdout,/I refunded \$45\.00/)
   }finally{rmSync(folder,{recursive:true,force:true})}
+})
+
+test('a key that has paid one refund never stands for another',()=>{
+  const shop=openShop(new Database(':memory:'));shop.refund({key:'k',order:7,cents:100});shop.refund({key:'k',order:7,cents:100})
+  assert.throws(()=>shop.refund({key:'k',order:8,cents:100}),/another refund/);assert.throws(()=>shop.refund({key:'k',order:7,cents:200}),/another refund/);assert.deepEqual(paid(shop),['7: 100'])
+})
+test('a conversation belongs to the version that started it',async()=>{
+  const db=new Database(':memory:'), shop=openShop(db), a=withLangGraph.open({db,shop,model:practiceModel}), b=byHand.open({db,shop,model:practiceModel})
+  await a.start('r',both);await assert.rejects(b.start('r',both),/already started/);assert.equal((await b.carryOn('r')).state,'new')
+  await b.start('s',both);await assert.rejects(a.start('s',both),/already started/);assert.equal((await a.carryOn('s')).state,'new')
 })
 
 // Kept as tests, so a new version of LangGraph that behaves differently is noticed.

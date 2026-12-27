@@ -13,17 +13,19 @@ const MOST_REPLIES=12, MOST_CALLS=20
 
 export const opening=text=>[new SystemMessage('You help customers of a small furniture shop. Look an order up before you refund it. Refund only what the customer asks for, and only orders they name. If a refund is refused, say so kindly and don’t ask for it again. Answer the customer in one or two short sentences.'),new HumanMessage(text)]
 const of=(messages,type)=>messages.filter(m=>m.getType()===type), callsIn=messages=>of(messages,'ai').flatMap(m=>m.tool_calls??[])
+/** Text from a customer or a model, on one line, without characters that move the cursor or turn the direction round. */
+export const plain=text=>text.replace(/[\p{C}\p{Z}]+/gu,' ').trim()
 
 /** Asks the model, and checks its reply once, here, before anybody saves it. */
 export async function ask(model,messages){
   const before=callsIn(messages);if(of(messages,'ai').length>=MOST_REPLIES)return closing(messages)
-  const reply=await model.invoke(messages), asked=reply.tool_calls??[]
-  if(before.length+asked.length>MOST_CALLS||!asked.length&&!reply.text.trim())return closing(messages)
-  // A yes and a payment belong to one call by its id, so each id is plain text and used once in a conversation.
-  const used=new Set(before.map(c=>c.id)), own=id=>{const ok=typeof id==='string'&&/^[\w-]{1,100}$/.test(id)&&!used.has(id)?id:randomUUID();used.add(ok);return ok}
-  const object=args=>args&&typeof args==='object'&&!Array.isArray(args)?args:{}
+  const reply=await model.invoke(messages), asked=(reply.tool_calls??[]).filter(c=>typeof c?.name==='string')
+  if(before.length+asked.length>MOST_CALLS||!asked.length&&!plain(reply.text))return closing(messages)
+  // An id only joins a call to its result, so it has to be plain text and new. Of the rest, only what we know is kept.
+  const used=new Set(before.map(c=>c.id)), own=id=>{const ok=typeof id==='string'&&/^[!-~]{1,200}$/.test(id)&&!used.has(id)?id:randomUUID();used.add(ok);return ok}
+  const number=x=>typeof x==='number'?x:null, known=a=>({order:number(a?.order),cents:number(a?.cents),reason:typeof a?.reason==='string'?a.reason:''})
   return new AIMessage({content:reply.content,additional_kwargs:reply.additional_kwargs,response_metadata:reply.response_metadata,
-    tool_calls:asked.map(c=>({type:'tool_call',id:own(c.id),name:String(c.name),args:object(c.args)}))})
+    tool_calls:asked.map(c=>({type:'tool_call',id:own(c.id),name:c.name,args:known(c.args)}))})
 }
 /** The last answer when the model has none: what was really paid, and that somebody will look. */
 function closing(messages){
@@ -31,15 +33,16 @@ function closing(messages){
   return new AIMessage(`${paid.length?`I refunded ${paid.join(' and ')}. `:''}A colleague will look at the rest and write to you.`)
 }
 
-/** The first thing the model asked for that has no result yet. */
+/** The first thing the model asked for that has no result yet, and its place among all calls. */
 export function nextCall(messages){
   const done=new Set(of(messages,'tool').map(m=>m.tool_call_id))
-  return callsIn(messages).find(c=>!done.has(c.id))
+  return callsIn(messages).map((c,place)=>({...c,place})).find(c=>!done.has(c.id))
 }
 const result=(call,content,artifact)=>new ToolMessage({tool_call_id:call.id,name:call.name,artifact,content:typeof content==='string'?content:JSON.stringify(content)})
-const paying=(run,call)=>({key:`${run}:${call.id}`,order:call.args.order,cents:call.args.cents})
+// The key is the place of the call in the conversation, which nothing the model sends can change.
+const paying=(run,call)=>({key:`${run}:${call.place}`,order:call.args.order,cents:call.args.cents})
 /** What the person is shown before they decide. */
-export const request=(messages,{args})=>({order:args.order,cents:args.cents,reason:String(args.reason??''),customer:of(messages,'human').at(-1).text})
+export const request=(messages,{args})=>({order:args.order,cents:args.cents,reason:args.reason,customer:of(messages,'human').at(-1).text})
 
 /** The result of a call that needs no person: a look-up, a refund that can't be paid anyway, or a tool that doesn't exist. */
 export function withoutAsking(shop,run,call){

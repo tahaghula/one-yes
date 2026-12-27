@@ -4,7 +4,7 @@ import {randomBytes} from 'node:crypto'
 import {parseArgs} from 'node:util'
 import Database from 'better-sqlite3'
 import {openShop,money} from './shop.mjs'
-import {tools} from './tools.mjs'
+import {tools,plain} from './tools.mjs'
 import {practiceModel} from './practice-model.mjs'
 
 const help=`node src/cli.mjs ask "My lamp came broken. Please refund order 7."
@@ -15,9 +15,6 @@ Options: --by-hand (the version without LangGraph), --file <name> (default desk.
 Put quotes around a text with spaces.`
 const most={ask:1,yes:1,no:2,'carry-on':1}
 
-// Text from a customer or a model stays on its own line and can't move the cursor or turn the direction round.
-const plain=text=>text.replace(/[\p{C}\p{Z}]+/gu,' ').trim()
-
 async function gemini(){
   const {ChatGoogleGenerativeAI}=await import('@langchain/google-genai')
   return new ChatGoogleGenerativeAI({model:process.env.GEMINI_MODEL??'gemini-helium',temperature:0}).bindTools(tools)
@@ -26,6 +23,8 @@ async function main(){
   const {values,positionals:[what,first,...rest]}=parseArgs({allowPositionals:true,options:{'by-hand':{type:'boolean'},file:{type:'string',default:'desk.db'}}})
   if(!what)return console.log(help)
   if(!Object.hasOwn(most,what)||!first||rest.length+1>most[what])throw new Error(help)
+  if(/["'`$%!\p{C}]/u.test(values.file))throw new Error('Please choose a file name without quotes or the signs ` $ % !')
+  if(what==='carry-on'&&!/^[0-9a-f]{6}$/.test(first))throw new Error(`There is no conversation ${plain(first)}.`)
   const db=new Database(values.file), shop=openShop(db), {open}=await import(values['by-hand']?'./by-hand.mjs':'./with-langgraph.mjs')
   const desk=open({db,shop,model:process.env.GOOGLE_API_KEY?await gemini():practiceModel})
   const options=(values['by-hand']?' --by-hand':'')+(values.file==='desk.db'?'':` --file "${values.file}"`), command=(...words)=>`node src/cli.mjs ${words.join(' ')}${options}`
