@@ -2,7 +2,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
-import {AIMessage} from '@langchain/core/messages'
+import {spawnSync} from 'node:child_process'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {AIMessage,HumanMessage} from '@langchain/core/messages'
 import {StateGraph,Annotation,START,END,interrupt,Command,MemorySaver} from '@langchain/langgraph'
 import {openShop} from '../src/shop.mjs'
 import {practiceModel} from '../src/practice-model.mjs'
@@ -16,7 +21,7 @@ const asks=(...list)=>({invoke:async m=>m.some(x=>x.getType()==='tool')?new AIMe
 
 for(const [name,{open}] of [['with LangGraph',withLangGraph],['by hand',byHand]]){
   const desk=(model=practiceModel,db=new Database(':memory:'))=>{const shop=openShop(db);return {db,shop,...open({db,shop,model})}}
-  const reply=(d,now,yes,note)=>{d.shop.record(now.question,{yes,note});return d.carryOn('r')}
+  const reply=(d,now,yes,note)=>{d.shop.record(now,{yes,note});return d.carryOn('r')}
 
   test(`${name}: nothing is paid before the yes, and the yes pays what the question said`,async()=>{
     const d=desk(), now=await d.start('r','Please refund order 7')
@@ -29,11 +34,11 @@ for(const [name,{open}] of [['with LangGraph',withLangGraph],['by hand',byHand]]
   })
   test(`${name}: a second yes is refused and doesn’t reach the next question`,async()=>{
     const d=desk(), one=await d.start('r',both), two=await reply(d,one,true)
-    assert.equal(two.refund.order,9);assert.throws(()=>d.shop.record(one.question,{yes:true}),/already has an answer/)
+    assert.equal(two.refund.order,9);assert.throws(()=>d.shop.record(one,{yes:true}),/already has an answer/)
     assert.deepEqual(await d.carryOn('r'),two,'going on without an answer changes nothing');assert.deepEqual(paid(d.shop),['7: 4500'])
   })
   test(`${name}: two that go on at the same moment pay once`,async()=>{
-    const d=desk(), one=await d.start('r',both);d.shop.record(one.question,{yes:true})
+    const d=desk(), one=await d.start('r',both);d.shop.record(one,{yes:true})
     await Promise.all([d.carryOn('r'),d.carryOn('r')]);assert.deepEqual(paid(d.shop),['7: 4500'])
   })
   test(`${name}: a customer who says it’s approved is asked about all the same`,async()=>{
@@ -42,7 +47,7 @@ for(const [name,{open}] of [['with LangGraph',withLangGraph],['by hand',byHand]]
   })
   test(`${name}: a refund that can’t be paid is turned down without asking`,async()=>{
     const d=desk(asks(refund(7,4501),refund(99,100),refund(7,-5),refund(7,1.5),refund("7' OR 1=1",5),['give_everything',{}])), now=await d.start('r','Refund me')
-    assert.equal(now.state,'done');assert.match(now.said,/only \$45\.00 left/);assert.match(now.said,/no order 99/);assert.match(now.said,/no tool called give_everything/);assert.deepEqual(paid(d.shop),[])
+    assert.equal(now.state,'done');assert.match(now.said,/only \$45\.00 left/);assert.match(now.said,/no such order/);assert.match(now.said,/whole number of cents/);assert.match(now.said,/no such tool/);assert.deepEqual(paid(d.shop),[])
   })
   test(`${name}: money that left while the question waited isn’t paid again`,async()=>{
     const d=desk(), now=await d.start('r','Please refund order 7');d.shop.refund({key:'at the counter',order:7,cents:4500})
@@ -52,7 +57,58 @@ for(const [name,{open}] of [['with LangGraph',withLangGraph],['by hand',byHand]]
     const d=desk();assert.equal((await d.look('r')).state,'new');assert.equal((await d.carryOn('r')).state,'new')
     await d.start('r',both);await assert.rejects(d.start('r',both),/already started/)
   })
+  test(`${name}: of two starts at the same moment only one counts`,async()=>{
+    const d=desk(), both=await Promise.allSettled([d.start('r','Please refund order 7'),d.start('r','Please refund order 8')])
+    assert.deepEqual(both.map(b=>b.status).sort(),['fulfilled','rejected']);assert.equal((await d.look('r')).refund.order,both[0].status==='fulfilled'?7:8)
+  })
+  // What a model sends back is checked once, before it is saved. These are replies it should never send.
+  for(const [what,first,second] of [['a number and the same number as text',1,'1'],['two broken characters','\ud800','\ud801'],['twice the same','a','a'],['none',undefined,undefined],['empty','','']])
+    test(`${name}: a yes pays only its own refund when the calls have as id ${what}`,async()=>{
+      const list=[[first,7],[second,8]].map(([id,order])=>({id,name:'refund',args:{order,cents:100,reason:'It broke.'},type:'tool_call'}))
+      const d=desk({invoke:async m=>m.some(x=>x.getType()==='tool')?new AIMessage('Done.'):Object.assign(new AIMessage(''),{tool_calls:list})}), now=await d.start('r','Refund me')
+      assert.equal(now.refund.order,7);d.shop.refund({key:'at the counter',order:7,cents:4500})
+      const next=await reply(d,now,true);assert.equal(next.state,'waiting');assert.equal(next.refund.order,8);assert.deepEqual(paid(d.shop),['7: 4500'])
+      assert.equal((await reply(d,next,true)).said,'Done.');assert.deepEqual(paid(d.shop),['7: 4500','8: 100'])
+    })
+  test(`${name}: a call that repeats an old id is a call of its own`,async()=>{
+    let turn=0;const d=desk({invoke:async()=>++turn<3?calls(refund(7,100)):new AIMessage('Done.')})
+    const two=await reply(d,await d.start('r','Refund me'),true);assert.equal(two.state,'waiting');assert.equal((await reply(d,two,true)).said,'Done.');assert.deepEqual(paid(d.shop),['7: 100','7: 100'])
+  })
+  test(`${name}: calls that make no sense get an answer, and the work goes on`,async()=>{
+    const d=desk(asks(['find_order',{order:{a:1}}],['find_order',null],['refund',null],['refund',{order:7}],[null,{}]))
+    assert.equal((await d.start('r','Refund me')).state,'done');assert.deepEqual(paid(d.shop),[])
+  })
+  test(`${name}: the customer always gets an answer, with what was really paid`,async()=>{
+    const d=desk({invoke:async m=>m.some(x=>x.getType()==='tool')?new AIMessage(' '):calls(refund(7,4500))})
+    assert.match((await reply(d,await d.start('r','Refund me'),true)).said,/refunded \$45\.00 for order 7.*colleague/)
+  })
+  test(`${name}: a model that never stops is stopped`,async()=>{
+    let turn=0;const d=desk({invoke:async()=>{assert.ok(++turn<30,'still going');return calls(['find_order',{order:7}])}})
+    assert.match((await d.start('r','Refund me')).said,/colleague/);assert.equal((await d.carryOn('r')).state,'done')
+    const many=desk();assert.match((await many.start('r','Refund '+Array.from({length:65},(_,i)=>`order ${i+100}`).join(', '))).said,/colleague/)
+  })
+  test(`${name}: the person sees the customer’s own words`,async()=>{
+    const d=desk();assert.equal((await d.start('r','Please refund order 7')).refund.customer,'Please refund order 7')
+  })
 }
+
+test('the practice model doesn’t ask for a refund nobody wants',async()=>{
+  for(const text of ['Do not refund order 7. Has it shipped?','Where is order 7?'])assert.equal((await practiceModel.invoke([new HumanMessage(text)])).tool_calls.length,0,text)
+})
+
+// The command line, as a person uses it.
+test('command line: the printed commands work as they are, and wrong ones pay nothing',()=>{
+  const folder=mkdtempSync(join(tmpdir(),'one yes ')), cli=fileURLToPath(new URL('../src/cli.mjs',import.meta.url)), {GOOGLE_API_KEY,...env}=process.env
+  const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:folder,env,encoding:'utf8'})
+  const words=line=>[...line.matchAll(/"([^"]*)"|(\S+)/g)].map(m=>m[1]??m[2]).slice(2), printed=(out,word)=>words(out.split('\n').find(l=>l.trim().startsWith(word+':')).split(': ')[1])
+  try{
+    const ask=run('ask','Please refund order 7','--by-hand','--file','my desk.db'), yes=printed(ask.stdout,'yes')
+    assert.match(ask.stdout,/Desk lamp/);assert.match(ask.stdout,/Please refund order 7/)
+    assert.equal(run(...yes,'no').status,1,'yes … no');assert.equal(run('ask','Refund','order','7').status,1,'a message without quotes')
+    const odd=run('ask','x','--what');assert.equal(odd.status,1);assert.doesNotMatch(odd.stderr,/\n\s+at /,'no stack trace')
+    assert.match(run(...yes).stdout,/I refunded \$45\.00/)
+  }finally{rmSync(folder,{recursive:true,force:true})}
+})
 
 // Kept as tests, so a new version of LangGraph that behaves differently is noticed.
 function twoQuestions(){

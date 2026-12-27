@@ -12,15 +12,17 @@ const run=(version,file,at='')=>new Promise(done=>{
   const child=spawn(process.execPath,[worker,version,file,at],{env:{...process.env,NODE_COMPILE_CACHE:join(folder,'cache')}});let out='',err=''
   child.stdout.on('data',d=>out+=d);child.stderr.on('data',d=>err+=d);child.on('close',(code,signal)=>done({code,signal,out,err}))
 })
-const good='I refunded $45.00 for order 7. I refunded $32.00 for order 9.', wrong=[]
+const good='One refund didn’t go through: A person said no. It is not broken. I refunded $50.00 for order 8.', wrong=[]
 async function moment(version,at){
   const file=join(folder,`${version}-${at}.db`), first=await run(version,file,at), again=await run(version,file)
-  const db=new Database(file,{readonly:true}), refunds=db.prepare('SELECT order_id AS o, cents AS c FROM refunds ORDER BY o').all();db.close()
+  const db=new Database(file,{readonly:true}), all=sql=>db.prepare(sql).all().map(r=>Object.values(r).join(' '))
+  const refunds=all('SELECT order_id, cents FROM refunds'), yes=all('SELECT question, order_id, cents FROM answers WHERE yes = 1'), no=all('SELECT question, order_id, cents FROM answers WHERE yes = 0');db.close()
   try{
-    assert.ok(first.signal==='SIGKILL'||first.code!==0,'it was killed');assert.equal(first.out,'','it was killed before the end')
+    assert.equal(readFileSync(`${file}.killed`,'utf8'),String(at),'the kill was ours');assert.notEqual(first.code,0);assert.equal(first.out,'','it was killed before the end')
     assert.equal(again.code,0,again.err);assert.equal(JSON.parse(again.out).said,good,'what the customer hears')
-    assert.deepEqual(refunds,[{o:7,c:4500},{o:9,c:3200}],'the refunds')
-    const seen=readFileSync(`${file}.asked`,'utf8').trim().split('\n');for(const r of refunds)assert.ok(seen.includes(`${r.o} ${r.c}`),'paid without a question')
+    assert.deepEqual(refunds,['8 5000'],'the refunds')
+    const seen=readFileSync(`${file}.asked`,'utf8').trim().split('\n');assert.equal(yes.length,1,'one yes');assert.match(yes[0],/ 8 5000$/);assert.equal(no.length,1,'one no');assert.match(no[0],/ 7 4500$/)
+    for(const answered of [...yes,...no])assert.ok(seen.includes(answered),'answered without being shown')
   }catch(e){wrong.push(`${version}, killed at moment ${at}: ${e.message}`)}
 }
 try{

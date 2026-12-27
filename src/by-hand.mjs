@@ -1,6 +1,6 @@
 // The same agent without LangGraph: one table for the state, and a loop.
 import {mapChatMessagesToStoredMessages as pack,mapStoredMessagesToChatMessages as unpack} from '@langchain/core/messages'
-import {opening,nextCall,withoutAsking,afterAnswer} from './tools.mjs'
+import {opening,ask,nextCall,request,withoutAsking,afterAnswer} from './tools.mjs'
 
 export function open({db,shop,model}){
   db.exec('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, messages TEXT NOT NULL, step INTEGER NOT NULL)')
@@ -12,16 +12,16 @@ export function open({db,shop,model}){
   async function carryOn(run,once=false){
     for(;;){
       const saved=read(run);if(!saved)return {state:'new'}
-      const call=nextCall(saved.messages), last=saved.messages.at(-1)
+      const {messages}=saved, call=nextCall(messages), last=messages.at(-1)
       if(!call&&last.getType()==='ai')return {state:'done',said:last.text}
       let message=call&&withoutAsking(shop,run,call)
       if(call&&!message){
         const question=`${run}/${call.id}`, answer=shop.answer(question)
-        if(once||!answer)return {state:'waiting',question,refund:call.args}
+        if(once||!answer)return {state:'waiting',question,refund:request(messages,call)}
         message=afterAnswer(shop,run,call,answer)
       }
       if(once)return {state:'working'}
-      save(run,saved,message??await model.invoke(saved.messages))
+      save(run,saved,message??await ask(model,messages))
     }
   }
   return {carryOn,look:run=>carryOn(run,true),async start(run,text){
