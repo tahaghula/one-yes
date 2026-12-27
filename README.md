@@ -56,7 +56,7 @@ node src/cli.mjs ask "Please refund order 7"
 npm test
 ```
 
-Add `--by-hand` for the other version. A practice model made of a few plain rules answers, so nothing is sent anywhere. With `GOOGLE_API_KEY` set, Gemini should answer instead, but I haven’t tried that yet.
+Add `--by-hand` for the other version. A practice model made of a few plain rules answers, so nothing is sent anywhere. With `GOOGLE_API_KEY` set, Gemini answers instead; `GEMINI_MODEL` picks the model. I ran one conversation that way with each version, with a yes and a no (Gemini Helium and 3.5 Flash Lite), and both ended right. Google’s free plan allows only a few calls a day.
 
 | File | What it holds |
 |---|---|

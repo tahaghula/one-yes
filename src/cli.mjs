@@ -17,7 +17,7 @@ const most={ask:1,yes:1,no:2,'carry-on':1}
 
 async function gemini(){
   const {ChatGoogleGenerativeAI}=await import('@langchain/google-genai')
-  return new ChatGoogleGenerativeAI({model:process.env.GEMINI_MODEL??'gemini-helium',temperature:0}).bindTools(tools)
+  return new ChatGoogleGenerativeAI({model:process.env.GEMINI_MODEL??'gemini-helium',temperature:0,maxRetries:1}).bindTools(tools)
 }
 async function main(){
   const {values,positionals:[what,first,...rest]}=parseArgs({allowPositionals:true,options:{'by-hand':{type:'boolean'},file:{type:'string',default:'desk.db'}}})
