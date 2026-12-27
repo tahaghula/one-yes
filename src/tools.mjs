@@ -16,16 +16,22 @@ const of=(messages,type)=>messages.filter(m=>m.getType()===type), callsIn=messag
 /** Text from a customer or a model, on one line, without characters that move the cursor or turn the direction round. */
 export const plain=text=>text.replace(/[\p{C}\p{Z}]+/gu,' ').trim()
 
+// A timer of our own: not every model listens to the signal.
+async function inTime(model,messages,patience){
+  const stop=new AbortController();let timer
+  const late=new Promise((_,no)=>{timer=setTimeout(()=>{no(new Error('The model didn’t reply in time. Nothing is lost: carry on later.'));stop.abort()},patience)})
+  try{return await Promise.race([model.invoke(messages,{signal:stop.signal}),late])}finally{clearTimeout(timer)}
+}
 /** Asks the model, and checks its reply once, here, before anybody saves it. */
-export async function ask(model,messages){
+export async function ask(model,messages,patience=180_000){
   const before=callsIn(messages);if(of(messages,'ai').length>=MOST_REPLIES)return closing(messages)
-  const reply=await model.invoke(messages), asked=(reply.tool_calls??[]).filter(c=>typeof c?.name==='string')
+  const reply=await inTime(model,messages,patience), asked=(reply.tool_calls??[]).filter(c=>typeof c?.name==='string')
   if(before.length+asked.length>MOST_CALLS)return closing(messages)
   // An id only joins a call to its result, so it has to be plain text and new. Of the rest, only what we know is kept.
   const used=new Set(before.map(c=>c.id)), own=id=>{const ok=typeof id==='string'&&/^[!-~]{1,200}$/.test(id)&&!used.has(id)?id:randomUUID();used.add(ok);return ok}
-  const number=x=>typeof x==='number'?x:null, known=a=>({order:number(a?.order),cents:number(a?.cents),reason:typeof a?.reason==='string'?a.reason:''})
+  const number=x=>typeof x==='number'?x:null, known=({name,args:a})=>name==='find_order'?{order:number(a?.order)}:name==='refund'?{order:number(a?.order),cents:number(a?.cents),reason:typeof a?.reason==='string'?a.reason:''}:{}
   const checked=new AIMessage({content:reply.content,additional_kwargs:reply.additional_kwargs,response_metadata:reply.response_metadata,
-    tool_calls:asked.map(c=>({type:'tool_call',id:own(c.id),name:c.name,args:known(c.args)}))})
+    tool_calls:asked.map(c=>({type:'tool_call',id:own(c.id),name:c.name,args:known(c)}))})
   return asked.length||plain(checked.text)?checked:closing(messages)
 }
 /** The last answer when the model has none: what was really paid, and that somebody will look. */

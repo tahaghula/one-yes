@@ -2,7 +2,7 @@
 import {mapChatMessagesToStoredMessages as pack,mapStoredMessagesToChatMessages as unpack} from '@langchain/core/messages'
 import {opening,ask,nextCall,request,withoutAsking,afterAnswer} from './tools.mjs'
 
-export function open({db,shop,model}){
+export function open({db,shop,model,patience}){
   db.exec('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, messages TEXT NOT NULL, step INTEGER NOT NULL)')
   const read=run=>{const r=db.prepare('SELECT messages, step FROM runs WHERE id = ?').get(run);return r&&{messages:unpack(JSON.parse(r.messages)),step:r.step}}
   // Saves only if nobody else has saved since we read. If somebody has, the loop reads again and goes on from there.
@@ -21,7 +21,7 @@ export function open({db,shop,model}){
         message=afterAnswer(shop,run,call,answer)
       }
       if(once)return {state:'working'}
-      save(run,saved,message??await ask(model,messages))
+      save(run,saved,message??await ask(model,messages,patience))
     }
   }
   const begin=db.transaction((run,text)=>{shop.begin(run,'by-hand',text);db.prepare('INSERT INTO runs VALUES (?, ?, 0)').run(run,JSON.stringify(pack(opening(text))))})

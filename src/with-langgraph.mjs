@@ -3,10 +3,10 @@ import {StateGraph,StateSchema,MessagesValue,START,END,Command,interrupt} from '
 import {SqliteSaver} from '@langchain/langgraph-checkpoint-sqlite'
 import {opening,ask,nextCall,request,withoutAsking,afterAnswer} from './tools.mjs'
 
-export function open({db,shop,model}){
+export function open({db,shop,model,patience}){
   const route=({messages})=>nextCall(messages)?'act':messages.at(-1).getType()==='ai'?END:'think'
   const graph=new StateGraph(new StateSchema({messages:MessagesValue}))
-    .addNode('think',async({messages})=>({messages:[await ask(model,messages)]}))
+    .addNode('think',async({messages})=>({messages:[await ask(model,messages,patience)]}))
     .addNode('act',({messages},config)=>{
       const run=config.configurable.thread_id, call=nextCall(messages)
       // interrupt stops here. After the answer this node starts again from its first line.

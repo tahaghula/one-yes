@@ -20,7 +20,7 @@ const refund=(order,cents)=>['refund',{order,cents,reason:'It broke.'}]
 const asks=(...list)=>({invoke:async m=>m.some(x=>x.getType()==='tool')?new AIMessage(m.filter(x=>x.getType()==='tool').map(x=>x.content).join(' | ')):calls(...list)})
 
 for(const [name,{open}] of [['with LangGraph',withLangGraph],['by hand',byHand]]){
-  const desk=(model=practiceModel,db=new Database(':memory:'))=>{const shop=openShop(db);return {db,shop,...open({db,shop,model})}}
+  const desk=(model=practiceModel,db=new Database(':memory:'),patience)=>{const shop=openShop(db);return {db,shop,...open({db,shop,model,patience})}}
   const reply=(d,now,yes,note)=>{d.shop.record(now,{yes,note});return d.carryOn('r')}
 
   test(`${name}: nothing is paid before the yes, and the yes pays what the question said`,async()=>{
@@ -102,6 +102,10 @@ for(const [name,{open}] of [['with LangGraph',withLangGraph],['by hand',byHand]]
     let turn=0;const d=desk({invoke:async()=>{assert.ok(++turn<30,'still going');return calls(['find_order',{order:7}])}})
     assert.match((await d.start('r','Refund me')).said,/colleague/);assert.equal((await d.carryOn('r')).state,'done')
     const many=desk();assert.match((await many.start('r','Refund '+Array.from({length:65},(_,i)=>`order ${i+100}`).join(', '))).said,/colleague/)
+  })
+  test(`${name}: a model that never replies is given up on, and the conversation can go on`,async()=>{
+    let turn=0;const d=desk({invoke:(m,{signal}={})=>++turn>1?practiceModel.invoke(m):new Promise((_,no)=>signal?.addEventListener('abort',()=>no(signal.reason)))},undefined,50)
+    await assert.rejects(Promise.race([d.start('r','Please refund order 7'),new Promise(go=>setTimeout(go,2000))]),/didn’t reply/);assert.equal((await d.carryOn('r')).state,'waiting')
   })
   test(`${name}: the person sees the customer’s own words`,async()=>{
     const d=desk();assert.equal((await d.start('r','Please refund order 7')).refund.customer,'Please refund order 7')
