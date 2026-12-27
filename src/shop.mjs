@@ -35,5 +35,5 @@ export function openShop(db){
   }
   const begun=(run,version)=>db.prepare('SELECT text FROM conversations WHERE id = ? AND version = ?').get(run,version)?.text
   const answer=question=>{const a=db.prepare('SELECT order_id AS "order", cents, yes, note, who FROM answers WHERE question = ?').get(question);return a&&{...a,yes:a.yes===1}}
-  return {find,problem,refund,record,answer,begin,begun,refunds:()=>db.prepare('SELECT key, order_id AS "order", cents FROM refunds ORDER BY at, key').all()}
+  return {find,receipt,problem,refund,record,answer,begin,begun,refunds:()=>db.prepare('SELECT key, order_id AS "order", cents FROM refunds ORDER BY at, key').all()}
 }

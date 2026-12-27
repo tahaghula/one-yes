@@ -66,7 +66,7 @@ Add `--by-hand` for the other version. A practice model made of a few plain rule
 
 ## Limits
 
-- One computer and one SQLite file. If two processes go on with the same conversation, the money stays right, but the model may be asked twice.
+- One computer and one SQLite file. If two processes go on with the same conversation, a refund is still paid once, but the model may be asked twice and its last message may differ.
 - The payment is a row in the same file. A real payment service has to accept a key like this too, and many do.
 - Anybody who can run the command can say yes. There is no sign-in.
 - Nothing limits how long one reply of the model may take.

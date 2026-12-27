@@ -20,12 +20,13 @@ export const plain=text=>text.replace(/[\p{C}\p{Z}]+/gu,' ').trim()
 export async function ask(model,messages){
   const before=callsIn(messages);if(of(messages,'ai').length>=MOST_REPLIES)return closing(messages)
   const reply=await model.invoke(messages), asked=(reply.tool_calls??[]).filter(c=>typeof c?.name==='string')
-  if(before.length+asked.length>MOST_CALLS||!asked.length&&!plain(reply.text))return closing(messages)
+  if(before.length+asked.length>MOST_CALLS)return closing(messages)
   // An id only joins a call to its result, so it has to be plain text and new. Of the rest, only what we know is kept.
   const used=new Set(before.map(c=>c.id)), own=id=>{const ok=typeof id==='string'&&/^[!-~]{1,200}$/.test(id)&&!used.has(id)?id:randomUUID();used.add(ok);return ok}
   const number=x=>typeof x==='number'?x:null, known=a=>({order:number(a?.order),cents:number(a?.cents),reason:typeof a?.reason==='string'?a.reason:''})
-  return new AIMessage({content:reply.content,additional_kwargs:reply.additional_kwargs,response_metadata:reply.response_metadata,
+  const checked=new AIMessage({content:reply.content,additional_kwargs:reply.additional_kwargs,response_metadata:reply.response_metadata,
     tool_calls:asked.map(c=>({type:'tool_call',id:own(c.id),name:c.name,args:known(c.args)}))})
+  return asked.length||plain(checked.text)?checked:closing(messages)
 }
 /** The last answer when the model has none: what was really paid, and that somebody will look. */
 function closing(messages){
@@ -41,19 +42,21 @@ export function nextCall(messages){
 const result=(call,content,artifact)=>new ToolMessage({tool_call_id:call.id,name:call.name,artifact,content:typeof content==='string'?content:JSON.stringify(content)})
 // The key is the place of the call in the conversation, which nothing the model sends can change.
 const paying=(run,call)=>({key:`${run}:${call.place}`,order:call.args.order,cents:call.args.cents})
+const refunded=(call,receipt)=>result(call,{refunded:receipt},receipt)
 /** What the person is shown before they decide. */
 export const request=(messages,{args})=>({order:args.order,cents:args.cents,reason:args.reason,customer:of(messages,'human').at(-1).text})
 
-/** The result of a call that needs no person: a look-up, a refund that can't be paid anyway, or a tool that doesn't exist. */
+/** The result of a call that needs no person: a look-up, a refund that is paid already or can't be, or a tool that doesn't exist. */
 export function withoutAsking(shop,run,call){
   if(call.name==='find_order')return result(call,shop.find(call.args.order)??'There is no such order.')
   if(call.name!=='refund')return result(call,'There is no such tool.')
-  const no=shop.problem(paying(run,call));return no&&result(call,no)
+  const asked=paying(run,call), no=shop.problem(asked), paid=!no&&shop.receipt(asked.key)
+  return no?result(call,no):paid?refunded(call,paid):null
 }
 /** The result of a refund after a person has answered. */
 export function afterAnswer(shop,run,call,answer){
   const {key,order,cents}=paying(run,call)
   if(!answer.yes)return result(call,`A person said no.${answer.note?` ${answer.note}`:''}`)
   if(answer.order!==order||answer.cents!==cents)return result(call,'Not paid. The yes was for another refund.')
-  try{const r=shop.refund({key,order,cents});return result(call,{refunded:r},r)}catch(e){return result(call,`Not paid. ${e.message}`)}
+  try{return refunded(call,shop.refund({key,order,cents}))}catch(e){return result(call,`Not paid. ${e.message}`)}
 }
