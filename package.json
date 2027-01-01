@@ -8,7 +8,7 @@
   "engines": {
     "node": ">=24"
   },
-  "description": "A small refund agent that asks a person first. One yes pays one refund, built with LangGraph and by hand.",
+  "description": "A small refund agent that asks a person first. One yes pays one refund, built with LangGraph and without a framework.",
   "repository": "github:tahaghula/one-yes",
   "scripts": {
     "test": "node --test test/contract.mjs && node test/crash.mjs"
