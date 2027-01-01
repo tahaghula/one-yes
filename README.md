@@ -16,7 +16,7 @@ May I refund $45.00 for order 7?
 
 You can close the terminal while the question waits. The shop, its orders and the money are made up.
 
-I built it twice, once with [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/overview) and once by hand, and gave both the same tests. I wanted to know what the framework does for you and what it leaves to you.
+I built it twice, once with [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/overview) and once without a framework, and gave both the same tests. I wanted to know what the framework does for you and what it leaves to you.
 
 ## What I found
 
@@ -30,13 +30,13 @@ I built it twice, once with [LangGraph](https://docs.langchain.com/oss/javascrip
 
 The first two are tests in [test/contract.mjs](test/contract.mjs), so a new version that behaves differently is noticed. The LangGraph docs [warn about repeated work](https://docs.langchain.com/oss/javascript/langgraph/interrupts) and suggest a key for payments, as used here.
 
-**Killed 164 times.** [test/crash.mjs](test/crash.mjs) runs one conversation, with a no to one refund and a yes to part of another. It kills the agent just before and just after every write it makes once it is open and every reply of the model, 126 places with LangGraph and 38 by hand, and opens it again from its file. Each time exactly the one approved refund was paid, and the customer got the right answer.
+**Killed 164 times.** [test/crash.mjs](test/crash.mjs) runs one conversation, with a no to one refund and a yes to part of another. It kills the agent just before and just after every write it makes once it is open and every reply of the model, 126 places with LangGraph and 38 without it, and opens it again from its file. Each time exactly the one approved refund was paid, and the customer got the right answer.
 
 **Don't trust what the model sends.** In the first version, two calls with the ids `1` and `"1"` could let the yes for one order pay another one. A review found it. Now every reply is checked once, in `ask` in [src/tools.mjs](src/tools.mjs), before it is saved. Only the fields we know are kept, with the right types, and a model that keeps asking is stopped. The model’s ids no longer decide anything about money: a refund is known by its place in the conversation, and a yes is stored with the order and the amount that were shown.
 
-## With LangGraph or by hand?
+## With LangGraph or without?
 
-| | [With LangGraph](src/with-langgraph.mjs) | [By hand](src/by-hand.mjs) |
+| | [With LangGraph](src/with-langgraph.mjs) | [Without a framework](src/by-hand.mjs) |
 |---|---|---|
 | Lines | 35 | 29 |
 | Saving, stopping and going on | Comes with it | A table and a loop |
@@ -44,7 +44,7 @@ The first two are tests in [test/contract.mjs](test/contract.mjs), so a new vers
 | History of every step, streaming, branches that run side by side | Comes with it | You would have to build it |
 | Extra packages to keep up to date | LangGraph and its storage | None |
 
-For one agent this small, by hand is a little shorter and easier to follow. I would take LangGraph once there are several steps side by side, or a team that already knows it.
+For one agent this small, the version without a framework is a little shorter and easier to follow. I would take LangGraph once there are several steps side by side, or a team that already knows it.
 
 ## Run it yourself
 
@@ -56,7 +56,7 @@ node src/cli.mjs ask "Please refund order 7"
 npm test
 ```
 
-Add `--by-hand` for the other version. A practice model made of a few plain rules answers, so nothing is sent anywhere. With `GOOGLE_API_KEY` set, Gemini answers instead; `GEMINI_MODEL` picks the model. I ran one conversation that way with each version, with a yes and a no (Gemini Helium and 3.5 Flash Lite), and both ended right. Google’s free plan allows only a few calls a day.
+Add `--by-hand` for the version without LangGraph. A practice model made of a few plain rules answers, so nothing is sent anywhere. With `GOOGLE_API_KEY` set, Gemini answers instead; `GEMINI_MODEL` picks the model. I ran one conversation that way with each version, with a yes and a no (Gemini Helium and 3.5 Flash Lite), and both ended right. Google’s free plan allows only a few calls a day.
 
 | File | What it holds |
 |---|---|
